@@ -22,9 +22,7 @@ html,body {
   touch-action:manipulation;
 }
 
-canvas {
-  display:block;
-}
+canvas { display:block; }
 
 #ui {
   position:fixed;
@@ -49,10 +47,6 @@ button {
   cursor:pointer;
   -webkit-tap-highlight-color:transparent;
 }
-
-button:active {
-  background:#666;
-}
 </style>
 </head>
 
@@ -67,73 +61,118 @@ button:active {
 const COLS = 8;
 const ROWS = 12;
 
+// モンドリアン風パレット
 const PALETTE = [
-  "#050505",
-  "#F5F0E9",
-  "#E72E24",
-  "#F15A24",
-  "#F5A044",
-  "#F1DC00",
-  "#139C57",
-  "#0868B8",
-  "#E95D9A",
-  "#F1A6BD",
-  "#B88CC5",
-  "#E9B7A0"
+  "#F5F0E9", // オフホワイト
+  "#050505", // ブラック
+  "#D92720", // レッド
+  "#174A9C", // ブルー
+  "#F2D000"  // イエロー
 ];
 
 let cells = [];
-let lastTap = 0;
+let nextChange = 0;
+
+// ----------------------------------
+// SETUP
+// ----------------------------------
 
 function setup() {
   createCanvas(windowWidth, windowHeight);
   pixelDensity(1);
   noStroke();
+
   generateGrid();
+
+  nextChange = millis() + 900;
 }
+
+// ----------------------------------
+// GRID
+// ----------------------------------
 
 function generateGrid() {
   cells = [];
 
   for (let i = 0; i < COLS * ROWS; i++) {
-    let c = floor(random(PALETTE.length));
-
-    if (random() < 0.15) c = 0;
-    if (random() < 0.10) c = 1;
+    let c = randomInitialColor();
 
     cells.push({
-      current: c,
-      target: c,
-      startTime: 0,
-      duration: 900,
-      active: false
+      current:c,
+      target:c,
+      active:false,
+      startTime:0,
+      duration:1000
     });
   }
 }
 
-// 全ブロックの色を一斉に変更
-function changeAllColors() {
-  const now = millis();
+function randomInitialColor() {
+  // 白と黒を多めに、赤青黄はアクセント
+  let r = random();
 
-  let newColors = [];
+  if (r < 0.48) return 0;
+  if (r < 0.68) return 1;
+  if (r < 0.80) return 2;
+  if (r < 0.91) return 3;
 
-  for (let i = 0; i < cells.length; i++) {
-    let next = floor(random(PALETTE.length));
-
-    if (next === cells[i].current) {
-      next = (next + floor(random(1, PALETTE.length))) % PALETTE.length;
-    }
-
-    newColors.push(next);
-  }
-
-  for (let i = 0; i < cells.length; i++) {
-    cells[i].target = newColors[i];
-    cells[i].startTime = now;
-    cells[i].duration = random(600, 1100);
-    cells[i].active = true;
-  }
+  return 4;
 }
+
+// ----------------------------------
+// CHANGE ONE BLOCK
+// ----------------------------------
+
+function changeOneBlock(now) {
+  let available = [];
+
+  for (let i = 0; i < cells.length; i++) {
+    if (!cells[i].active) available.push(i);
+  }
+
+  if (available.length === 0) return;
+
+  let index = random(available);
+  changeCell(index, now);
+}
+
+// ----------------------------------
+// CHANGE CELL
+// ----------------------------------
+
+function changeCell(index, now) {
+  let cell = cells[index];
+
+  let next = floor(random(PALETTE.length));
+
+  while (next === cell.current) {
+    next = floor(random(PALETTE.length));
+  }
+
+  cell.target = next;
+  cell.active = true;
+  cell.startTime = now;
+  cell.duration = random(700, 1300);
+}
+
+// ----------------------------------
+// CHANGE ALL BLOCKS
+// ----------------------------------
+
+function changeAllColors() {
+  let now = millis();
+
+  for (let i = 0; i < cells.length; i++) {
+    changeCell(i, now);
+  }
+
+  // 自動変化のタイミングを少し先にする
+  nextChange = now + random(900, 1600);
+}
+
+// ----------------------------------
+// DRAW
+// ----------------------------------
 
 function draw() {
   background("#F5F0E9");
@@ -157,6 +196,13 @@ function draw() {
 
   let now = millis();
 
+  // 操作しない間は1ブロックずつ変化
+  if (now > nextChange) {
+    changeOneBlock(now);
+    nextChange = now + random(450, 1200);
+  }
+
+  // PIXEL DISPLAY
   for (let y = 0; y < ROWS; y++) {
     for (let x = 0; x < COLS; x++) {
 
@@ -190,14 +236,17 @@ function draw() {
       rect(
         startX + x * cellSize,
         startY + y * cellSize,
-        cellSize - 1.2,
-        cellSize - 1.2
+        cellSize - 2,
+        cellSize - 2
       );
     }
   }
 }
 
-// 画面タップで全色変更
+// ----------------------------------
+// TAP : ALL COLORS CHANGE
+// ----------------------------------
+
 function touchStarted() {
   if (event && event.target && event.target.closest("button")) {
     return true;
@@ -207,7 +256,7 @@ function touchStarted() {
   return false;
 }
 
-// マウスクリックにも対応
+// PC mouse support
 function mousePressed() {
   if (mouseY < height - 65) {
     changeAllColors();
@@ -215,7 +264,10 @@ function mousePressed() {
   return false;
 }
 
-// フルスクリーン
+// ----------------------------------
+// FULL SCREEN
+// ----------------------------------
+
 document.getElementById("fullBtn").onclick = async function() {
   try {
     if (!document.fullscreenElement) {
@@ -232,6 +284,10 @@ document.addEventListener("fullscreenchange", function() {
   document.getElementById("fullBtn").textContent =
     document.fullscreenElement ? "EXIT FULL" : "FULL SCREEN";
 });
+
+// ----------------------------------
+// RESIZE
+// ----------------------------------
 
 function windowResized() {
   resizeCanvas(windowWidth, windowHeight);
