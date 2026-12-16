@@ -19,6 +19,7 @@ html,body {
   overflow:hidden;
   background:#F5F0E9;
   font-family:Arial,sans-serif;
+  touch-action:manipulation;
 }
 
 canvas {
@@ -32,7 +33,6 @@ canvas {
   width:100%;
   display:flex;
   justify-content:center;
-  gap:12px;
   z-index:100;
   pointer-events:none;
 }
@@ -53,27 +53,16 @@ button {
 button:active {
   background:#666;
 }
-
-body:fullscreen {
-  width:100%;
-  height:100%;
-  background:#F5F0E9;
-}
 </style>
 </head>
 
 <body>
 
 <div id="ui">
-  <button id="soundBtn">SOUND OFF</button>
   <button id="fullBtn">FULL SCREEN</button>
 </div>
 
 <script>
-
-// ----------------------------------
-// PIXEL / PAUSE
-// ----------------------------------
 
 const COLS = 8;
 const ROWS = 12;
@@ -94,388 +83,158 @@ const PALETTE = [
 ];
 
 let cells = [];
-
-let soundOn = false;
-let audioCtx = null;
-
-let nextMove = 0;
-let movementMode = 0;
-let wavePosition = 0;
-let lastMode = 0;
-
-// ----------------------------------
-// SETUP
-// ----------------------------------
+let lastTap = 0;
 
 function setup() {
-
-  createCanvas(windowWidth,windowHeight);
-
+  createCanvas(windowWidth, windowHeight);
   pixelDensity(1);
   noStroke();
-
   generateGrid();
-
-  nextMove = millis() + 1200;
-
 }
-
-// ----------------------------------
-// GRID
-// ----------------------------------
 
 function generateGrid() {
-
   cells = [];
 
-  for(let y=0;y<ROWS;y++) {
-    for(let x=0;x<COLS;x++) {
+  for (let i = 0; i < COLS * ROWS; i++) {
+    let c = floor(random(PALETTE.length));
 
-      let c = floor(random(PALETTE.length));
+    if (random() < 0.15) c = 0;
+    if (random() < 0.10) c = 1;
 
-      if(random()<0.15) c=0;
-      if(random()<0.10) c=1;
-
-      cells.push({
-        current:c,
-        target:c,
-        active:false,
-        startTime:0,
-        duration:1000
-      });
-
-    }
+    cells.push({
+      current: c,
+      target: c,
+      startTime: 0,
+      duration: 900,
+      active: false
+    });
   }
 }
 
-// ----------------------------------
-// CHANGE COLOR
-// ----------------------------------
+// 全ブロックの色を一斉に変更
+function changeAllColors() {
+  const now = millis();
 
-function changeCell(index,now) {
+  let newColors = [];
 
-  if(index<0 || index>=cells.length) return;
+  for (let i = 0; i < cells.length; i++) {
+    let next = floor(random(PALETTE.length));
 
-  let cell=cells[index];
+    if (next === cells[i].current) {
+      next = (next + floor(random(1, PALETTE.length))) % PALETTE.length;
+    }
 
-  if(cell.active) return;
-
-  let next=floor(random(PALETTE.length));
-
-  if(next===cell.current) {
-    next=(next+1)%PALETTE.length;
+    newColors.push(next);
   }
 
-  cell.target=next;
-  cell.active=true;
-  cell.startTime=now;
-  cell.duration=random(650,1500);
-
+  for (let i = 0; i < cells.length; i++) {
+    cells[i].target = newColors[i];
+    cells[i].startTime = now;
+    cells[i].duration = random(600, 1100);
+    cells[i].active = true;
+  }
 }
-
-// ----------------------------------
-// MOVEMENT
-// ----------------------------------
-
-function startMovement(now) {
-
-  movementMode=floor(random(4));
-
-  let cx=floor(random(COLS));
-  let cy=floor(random(ROWS));
-
-  // MODE 1 : SMALL RANDOM PIXELS
-
-  if(movementMode===0) {
-
-    for(let i=0;i<random(3,7);i++) {
-      changeCell(
-        floor(random(cells.length)),now
-      );
-    }
-
-  }
-
-  // MODE 2 : CLUSTER
-
-  if(movementMode===1) {
-
-    for(let y=-1;y<=1;y++) {
-      for(let x=-1;x<=1;x++) {
-
-        if(random()<0.75) {
-
-          let px=cx+x;
-          let py=cy+y;
-
-          if(px>=0 && px<COLS && py>=0 && py<ROWS) {
-            changeCell(py*COLS+px,now);
-          }
-
-        }
-      }
-    }
-
-  }
-
-  // MODE 3 : VERTICAL WAVE
-
-  if(movementMode===2) {
-
-    wavePosition=floor(random(COLS));
-
-    for(let y=0;y<ROWS;y++) {
-      changeCell(y*COLS+wavePosition,now);
-    }
-
-  }
-
-  // MODE 4 : HORIZONTAL WAVE
-
-  if(movementMode===3) {
-
-    wavePosition=floor(random(ROWS));
-
-    for(let x=0;x<COLS;x++) {
-      changeCell(wavePosition*COLS+x,now);
-    }
-
-  }
-
-  playMinimalSound();
-
-}
-
-// ----------------------------------
-// DRAW
-// ----------------------------------
 
 function draw() {
-
   background("#F5F0E9");
 
-  let now=millis();
+  let margin = 10;
+  let bottomSpace = 65;
 
-  let margin=14;
+  let availableW = width - margin * 2;
+  let availableH = height - margin * 2 - bottomSpace;
 
-  let availableW=width-margin*2;
-  let availableH=height-margin*2-65;
-
-  let cellSize=Math.min(
-    availableW/COLS,
-    availableH/ROWS
+  let cellSize = min(
+    availableW / COLS,
+    availableH / ROWS
   );
 
-  let gridW=cellSize*COLS;
-  let gridH=cellSize*ROWS;
+  let gridW = cellSize * COLS;
+  let gridH = cellSize * ROWS;
 
-  let startX=(width-gridW)/2;
-  let startY=(height-65-gridH)/2;
+  let startX = (width - gridW) / 2;
+  let startY = (height - bottomSpace - gridH) / 2;
 
-  // MOVEMENT TIMING
+  let now = millis();
 
-  if(now>nextMove) {
+  for (let y = 0; y < ROWS; y++) {
+    for (let x = 0; x < COLS; x++) {
 
-    startMovement(now);
+      let index = y * COLS + x;
+      let cell = cells[index];
 
-    nextMove=now+random(450,1400);
+      let displayColor = color(PALETTE[cell.current]);
 
-  }
-
-  // PIXEL DISPLAY
-
-  for(let y=0;y<ROWS;y++) {
-    for(let x=0;x<COLS;x++) {
-
-      let index=y*COLS+x;
-      let cell=cells[index];
-
-      let displayColor=color(
-        PALETTE[cell.current]
-      );
-
-      if(cell.active) {
-
-        let p=constrain(
-          (now-cell.startTime)/cell.duration,
-          0,1
+      if (cell.active) {
+        let p = constrain(
+          (now - cell.startTime) / cell.duration,
+          0, 1
         );
 
-        let eased=p*p*(3-2*p);
+        let eased = p * p * (3 - 2 * p);
 
-        displayColor=lerpColor(
+        displayColor = lerpColor(
           color(PALETTE[cell.current]),
           color(PALETTE[cell.target]),
           eased
         );
 
-        if(p>=1) {
-          cell.current=cell.target;
-          cell.active=false;
+        if (p >= 1) {
+          cell.current = cell.target;
+          cell.active = false;
         }
-
       }
 
       fill(displayColor);
 
       rect(
-        startX+x*cellSize,
-        startY+y*cellSize,
-        cellSize-1.2,
-        cellSize-1.2
+        startX + x * cellSize,
+        startY + y * cellSize,
+        cellSize - 1.2,
+        cellSize - 1.2
       );
-
     }
   }
-
 }
 
-// ----------------------------------
-// AUDIO
-// ----------------------------------
-
-function startAudio() {
-
-  if(!audioCtx) {
-
-    audioCtx=new(
-      window.AudioContext ||
-      window.webkitAudioContext
-    )();
-
+// 画面タップで全色変更
+function touchStarted() {
+  if (event && event.target && event.target.closest("button")) {
+    return true;
   }
 
-  if(audioCtx.state==="suspended") {
-    audioCtx.resume();
-  }
-
+  changeAllColors();
+  return false;
 }
 
-function playMinimalSound() {
-
-  if(!soundOn || !audioCtx) return;
-
-  const now=audioCtx.currentTime;
-
-  const notes=[
-    130.81,
-    164.81,
-    196.00,
-    220.00,
-    261.63,
-    329.63,
-    392.00,
-    440.00
-  ];
-
-  let frequency=random(notes);
-
-  let osc=audioCtx.createOscillator();
-  let gain=audioCtx.createGain();
-
-  osc.type="sine";
-  osc.frequency.setValueAtTime(frequency,now);
-
-  gain.gain.setValueAtTime(0.0001,now);
-
-  gain.gain.exponentialRampToValueAtTime(
-    0.065,now+0.06
-  );
-
-  gain.gain.exponentialRampToValueAtTime(
-    0.0001,now+0.85
-  );
-
-  osc.connect(gain);
-  gain.connect(audioCtx.destination);
-
-  osc.start(now);
-  osc.stop(now+0.9);
-
+// マウスクリックにも対応
+function mousePressed() {
+  if (mouseY < height - 65) {
+    changeAllColors();
+  }
+  return false;
 }
 
-// ----------------------------------
-// SOUND BUTTON
-// ----------------------------------
-
-document.getElementById("soundBtn").onclick=function() {
-
-  soundOn=!soundOn;
-
-  if(soundOn) {
-
-    startAudio();
-    this.textContent="SOUND ON";
-
-    setTimeout(()=>{
-      if(soundOn) playMinimalSound();
-    },100);
-
-  } else {
-
-    this.textContent="SOUND OFF";
-
-  }
-
-};
-
-// ----------------------------------
-// FULL SCREEN
-// ----------------------------------
-
-document.getElementById("fullBtn").onclick=async function() {
-
+// フルスクリーン
+document.getElementById("fullBtn").onclick = async function() {
   try {
-
-    if(!document.fullscreenElement) {
-
+    if (!document.fullscreenElement) {
       await document.documentElement.requestFullscreen();
-
     } else {
-
       await document.exitFullscreen();
-
     }
-
-  } catch(error) {
-
-    console.log("Fullscreen unavailable:",error);
-
+  } catch (error) {
+    console.log("Fullscreen unavailable:", error);
   }
-
 };
 
-document.addEventListener("fullscreenchange",function() {
-
-  document.getElementById("fullBtn").textContent=
-    document.fullscreenElement
-    ? "EXIT FULL"
-    : "FULL SCREEN";
-
+document.addEventListener("fullscreenchange", function() {
+  document.getElementById("fullBtn").textContent =
+    document.fullscreenElement ? "EXIT FULL" : "FULL SCREEN";
 });
 
-// ----------------------------------
-// TOUCH
-// ----------------------------------
-
-function touchStarted() {
-
-  if(!event.target.closest("button")) {
-    nextMove=millis()+50;
-  }
-
-  return false;
-
-}
-
-// ----------------------------------
-// RESIZE
-// ----------------------------------
-
 function windowResized() {
-
-  resizeCanvas(windowWidth,windowHeight);
-
+  resizeCanvas(windowWidth, windowHeight);
 }
 
 </script>
