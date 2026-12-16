@@ -9,42 +9,54 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.9.0/p5.min.js"></script>
 
 <style>
-* { box-sizing:border-box; }
+* {
+  box-sizing: border-box;
+}
 
-html,body {
-  margin:0;
-  padding:0;
-  background:#111;
-  overflow:hidden;
-  width:100%;
-  height:100%;
-  font-family:Arial,sans-serif;
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #F5F0E9;
+  font-family: Arial, sans-serif;
 }
 
 canvas {
-  display:block;
+  display: block;
 }
 
 #ui {
-  position:fixed;
-  bottom:18px;
-  left:0;
-  width:100%;
-  display:flex;
-  justify-content:center;
-  gap:12px;
-  z-index:10;
+  position: fixed;
+  bottom: max(12px, env(safe-area-inset-bottom));
+  left: 0;
+  width: 100%;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 12px;
+  z-index: 10;
+  pointer-events: none;
 }
 
 button {
-  background:#111;
-  color:#eee;
-  border:1px solid #555;
-  border-radius:30px;
-  padding:10px 20px;
-  font-size:11px;
-  letter-spacing:2px;
+  pointer-events: auto;
+  background: #111;
+  color: #fff;
+  border: 1px solid #555;
+  border-radius: 30px;
+  padding: 11px 20px;
+  font-size: 10px;
+  letter-spacing: 2px;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
 }
+
+button:active {
+  background: #555;
+}
+
 </style>
 </head>
 
@@ -56,15 +68,21 @@ button {
 </div>
 
 <script>
+
+// ----------------------------------
+// PIXEL / PAUSE
+// ----------------------------------
+
 const COLS = 32;
 const ROWS = 48;
 
+// カラーパレット
 const PALETTE = [
   "#050505",
   "#F5F0E9",
   "#E72E24",
   "#F15A24",
-  "#F6A044",
+  "#F5A044",
   "#F1DC00",
   "#139C57",
   "#0868B8",
@@ -75,222 +93,385 @@ const PALETTE = [
 ];
 
 let cells = [];
+
 let soundOn = false;
 let audioCtx = null;
 
-let lastMove = 0;
 let nextMove = 0;
+let lastSound = 0;
+
+// ----------------------------------
+// SETUP
+// ----------------------------------
 
 function setup() {
+
   createCanvas(windowWidth, windowHeight);
+
   pixelDensity(1);
+
   noStroke();
 
   generateGrid();
 
-  nextMove = millis() + 1000;
+  nextMove = millis() + 1500;
+
 }
+
+// ----------------------------------
+// GRID GENERATION
+// ----------------------------------
 
 function generateGrid() {
 
   cells = [];
 
   for (let y = 0; y < ROWS; y++) {
+
     for (let x = 0; x < COLS; x++) {
 
       let c;
-
-      // 色の偏りをつくる
       let r = random();
 
-      if (r < 0.16) c = 0;
-      else if (r < 0.25) c = 1;
-      else if (r < 0.43) c = 2;
-      else if (r < 0.58) c = 3;
-      else if (r < 0.68) c = 4;
-      else if (r < 0.76) c = 5;
-      else if (r < 0.83) c = 6;
-      else if (r < 0.89) c = 7;
-      else if (r < 0.94) c = 8;
-      else if (r < 0.97) c = 9;
-      else if (r < 0.985) c = 10;
-      else c = 11;
+      if (r < 0.15) {
+        c = 0;
+      } else if (r < 0.23) {
+        c = 1;
+      } else if (r < 0.39) {
+        c = 2;
+      } else if (r < 0.54) {
+        c = 3;
+      } else if (r < 0.65) {
+        c = 4;
+      } else if (r < 0.73) {
+        c = 5;
+      } else if (r < 0.81) {
+        c = 6;
+      } else if (r < 0.87) {
+        c = 7;
+      } else if (r < 0.92) {
+        c = 8;
+      } else if (r < 0.96) {
+        c = 9;
+      } else if (r < 0.98) {
+        c = 10;
+      } else {
+        c = 11;
+      }
 
-      // 近くの色を引き継ぐことで色のかたまりをつくる
-      if (x > 0 && random() < 0.34) {
+      // 隣接する色を部分的に共有
+      if (x > 0 && random() < 0.28) {
         c = cells[cells.length - 1].base;
       }
 
-      // チェッカー模様を部分的につくる
-      if (random() < 0.07) {
+      // 黒白チェッカーのアクセント
+      if (random() < 0.075) {
         c = ((x + y) % 2 === 0) ? 0 : 1;
       }
 
       cells.push({
-        base:c,
-        current:c,
-        target:c,
-        timer:random(0,10000),
-        duration:random(400,1000),
-        active:false,
-        offset:0
+
+        base: c,
+        current: c,
+        target: c,
+
+        active: false,
+
+        startTime: 0,
+        duration: 700,
+
+        progress: 1
+
       });
+
     }
   }
 }
+
+// ----------------------------------
+// DRAW
+// ----------------------------------
 
 function draw() {
 
   background("#F5F0E9");
 
-  let margin = min(width * 0.035, 18);
-
-  let areaW = width - margin * 2;
-  let areaH = height - margin * 2 - 42;
-
-  let cellW = areaW / COLS;
-  let cellH = areaH / ROWS;
-
-  let gridW = cellW * COLS;
-  let gridH = cellH * ROWS;
-
-  let startX = (width-gridW)/2;
-  let startY = (height-42-gridH)/2;
-
   let now = millis();
 
-  // 静止時間を含むランダムな動き
+  // 画面に収まる正方形サイズを計算
+  let margin = 12;
+
+  let availableW = width - margin * 2;
+
+  let availableH =
+    height - margin * 2 - 48;
+
+  // 全グリッド共通の正方形サイズ
+  let cellSize = Math.min(
+    availableW / COLS,
+    availableH / ROWS
+  );
+
+  let gridW = cellSize * COLS;
+  let gridH = cellSize * ROWS;
+
+  let startX = (width - gridW) / 2;
+
+  let startY =
+    (height - 48 - gridH) / 2;
+
+  // --------------------------------
+  // RANDOM MOVEMENT
+  // --------------------------------
+
   if (now > nextMove) {
 
-    let amount = floor(random(1,5));
+    // 1回に動くピクセル数
+    let amount = floor(random(1, 5));
 
-    for (let i=0; i<amount; i++) {
+    let changed = 0;
+
+    for (let i = 0; i < amount; i++) {
 
       let index = floor(random(cells.length));
+
       let cell = cells[index];
 
-      cell.target = floor(random(PALETTE.length));
-      cell.active = true;
-      cell.timer = now;
-      cell.duration = random(500,1300);
-    }
+      if (cell.active) continue;
 
-    // 動きに少し間を設ける
-    nextMove = now + random(500,2300);
-  }
+      let newColor = floor(random(PALETTE.length));
 
-  // ピクセルを描画
-  for (let y=0; y<ROWS; y++) {
-    for (let x=0; x<COLS; x++) {
-
-      let index = y*COLS+x;
-      let cell = cells[index];
-
-      if (cell.active) {
-
-        let progress = constrain(
-          (now-cell.timer)/cell.duration,0,1
-        );
-
-        if (progress >= 1) {
-          cell.current = cell.target;
-          cell.active = false;
-        }
+      // 同じ色への変化を避ける
+      if (newColor === cell.current) {
+        newColor = (newColor + 1) % PALETTE.length;
       }
 
-      let colorValue = PALETTE[cell.current];
+      cell.target = newColor;
+      cell.active = true;
+      cell.startTime = now;
 
+      // ゆっくり色が変化
+      cell.duration = random(500, 1100);
+
+      changed++;
+
+    }
+
+    if (changed > 0) {
+      playMinimalSound();
+    }
+
+    // 次の動きまで静止
+    nextMove = now + random(800, 2600);
+
+  }
+
+  // --------------------------------
+  // PIXEL DISPLAY
+  // --------------------------------
+
+  for (let y = 0; y < ROWS; y++) {
+
+    for (let x = 0; x < COLS; x++) {
+
+      let index = y * COLS + x;
+
+      let cell = cells[index];
+
+      let displayColor = color(
+        PALETTE[cell.current]
+      );
+
+      // 色の変化
       if (cell.active) {
 
         let p = constrain(
-          (now-cell.timer)/cell.duration,0,1
+          (now - cell.startTime) / cell.duration,
+          0,
+          1
         );
 
-        // 色の切り替わりを柔らかく
-        colorValue = lerpColor(
-          color(PALETTE[cell.base]),
+        // 滑らかな変化
+        let eased = p * p * (3 - 2 * p);
+
+        displayColor = lerpColor(
+          color(PALETTE[cell.current]),
           color(PALETTE[cell.target]),
-          p
+          eased
         );
+
+        if (p >= 1) {
+
+          cell.current = cell.target;
+
+          cell.active = false;
+
+        }
+
       }
 
-      fill(colorValue);
+      fill(displayColor);
 
+      // 正方形描画
+      // 横幅と高さは必ず同じ値
       rect(
-        startX+x*cellW,
-        startY+y*cellH,
-        cellW-0.8,
-        cellH-0.8
+        startX + x * cellSize,
+        startY + y * cellSize,
+        cellSize - 0.65,
+        cellSize - 0.65
       );
+
     }
   }
+
 }
+
+// ----------------------------------
+// MINIMAL SOUND
+// ----------------------------------
 
 function startAudio() {
 
   if (!audioCtx) {
-    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+
+    audioCtx = new (
+      window.AudioContext ||
+      window.webkitAudioContext
+    )();
+
   }
 
   if (audioCtx.state === "suspended") {
     audioCtx.resume();
   }
+
 }
 
-function minimalSound() {
+function playMinimalSound() {
 
   if (!soundOn || !audioCtx) return;
 
+  let now = audioCtx.currentTime;
+
   let osc = audioCtx.createOscillator();
+
   let gain = audioCtx.createGain();
 
+  // 小さな電子的な音
   osc.type = "sine";
-  osc.frequency.value = random([220,277,330,392,440,554]);
 
-  gain.gain.setValueAtTime(0.0001,audioCtx.currentTime);
-  gain.gain.exponentialRampToValueAtTime(
-    0.018,audioCtx.currentTime+0.015
+  osc.frequency.value = random([
+    220,
+    261.63,
+    329.63,
+    392,
+    440,
+    523.25
+  ]);
+
+  // 音量は非常に小さく
+  gain.gain.setValueAtTime(
+    0.0001,
+    now
   );
+
   gain.gain.exponentialRampToValueAtTime(
-    0.0001,audioCtx.currentTime+0.22
+    0.012,
+    now + 0.025
+  );
+
+  gain.gain.exponentialRampToValueAtTime(
+    0.0001,
+    now + 0.28
   );
 
   osc.connect(gain);
+
   gain.connect(audioCtx.destination);
 
-  osc.start();
-  osc.stop(audioCtx.currentTime+0.24);
+  osc.start(now);
+
+  osc.stop(now + 0.3);
+
 }
+
+// ----------------------------------
+// SOUND BUTTON
+// ----------------------------------
 
 document.getElementById("soundBtn").onclick = function() {
 
   soundOn = !soundOn;
 
   if (soundOn) {
+
     startAudio();
+
     this.textContent = "SOUND ON";
+
   } else {
+
     this.textContent = "SOUND OFF";
+
   }
+
 };
+
+// ----------------------------------
+// FULL SCREEN
+// ----------------------------------
 
 document.getElementById("fullBtn").onclick = function() {
 
   if (!document.fullscreenElement) {
+
     document.documentElement.requestFullscreen?.();
+
+    this.textContent = "EXIT FULL";
+
   } else {
+
     document.exitFullscreen?.();
+
+    this.textContent = "FULL SCREEN";
+
   }
+
 };
 
-function mousePressed() {
-  // 画面タップで動きを再開
-  nextMove = millis();
+document.addEventListener("fullscreenchange", function() {
+
+  let btn = document.getElementById("fullBtn");
+
+  btn.textContent = document.fullscreenElement
+    ? "EXIT FULL"
+    : "FULL SCREEN";
+
+});
+
+// ----------------------------------
+// TOUCH
+// ----------------------------------
+
+function touchStarted() {
+
+  // 画面をタップすると少し早く次の動きが始まる
+  nextMove = millis() + 100;
+
+  return false;
+
 }
 
+// ----------------------------------
+// RESIZE
+// ----------------------------------
+
 function windowResized() {
-  resizeCanvas(windowWidth,windowHeight);
+
+  resizeCanvas(windowWidth, windowHeight);
+
 }
+
 </script>
 
 </body>
