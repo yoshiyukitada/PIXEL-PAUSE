@@ -1,0 +1,297 @@
+
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>PIXEL / PAUSE</title>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.9.0/p5.min.js"></script>
+
+<style>
+* { box-sizing:border-box; }
+
+html,body {
+  margin:0;
+  padding:0;
+  background:#111;
+  overflow:hidden;
+  width:100%;
+  height:100%;
+  font-family:Arial,sans-serif;
+}
+
+canvas {
+  display:block;
+}
+
+#ui {
+  position:fixed;
+  bottom:18px;
+  left:0;
+  width:100%;
+  display:flex;
+  justify-content:center;
+  gap:12px;
+  z-index:10;
+}
+
+button {
+  background:#111;
+  color:#eee;
+  border:1px solid #555;
+  border-radius:30px;
+  padding:10px 20px;
+  font-size:11px;
+  letter-spacing:2px;
+}
+</style>
+</head>
+
+<body>
+
+<div id="ui">
+  <button id="soundBtn">SOUND OFF</button>
+  <button id="fullBtn">FULL SCREEN</button>
+</div>
+
+<script>
+const COLS = 32;
+const ROWS = 48;
+
+const PALETTE = [
+  "#050505",
+  "#F5F0E9",
+  "#E72E24",
+  "#F15A24",
+  "#F6A044",
+  "#F1DC00",
+  "#139C57",
+  "#0868B8",
+  "#E95D9A",
+  "#F1A6BD",
+  "#B88CC5",
+  "#E9B7A0"
+];
+
+let cells = [];
+let soundOn = false;
+let audioCtx = null;
+
+let lastMove = 0;
+let nextMove = 0;
+
+function setup() {
+  createCanvas(windowWidth, windowHeight);
+  pixelDensity(1);
+  noStroke();
+
+  generateGrid();
+
+  nextMove = millis() + 1000;
+}
+
+function generateGrid() {
+
+  cells = [];
+
+  for (let y = 0; y < ROWS; y++) {
+    for (let x = 0; x < COLS; x++) {
+
+      let c;
+
+      // 色の偏りをつくる
+      let r = random();
+
+      if (r < 0.16) c = 0;
+      else if (r < 0.25) c = 1;
+      else if (r < 0.43) c = 2;
+      else if (r < 0.58) c = 3;
+      else if (r < 0.68) c = 4;
+      else if (r < 0.76) c = 5;
+      else if (r < 0.83) c = 6;
+      else if (r < 0.89) c = 7;
+      else if (r < 0.94) c = 8;
+      else if (r < 0.97) c = 9;
+      else if (r < 0.985) c = 10;
+      else c = 11;
+
+      // 近くの色を引き継ぐことで色のかたまりをつくる
+      if (x > 0 && random() < 0.34) {
+        c = cells[cells.length - 1].base;
+      }
+
+      // チェッカー模様を部分的につくる
+      if (random() < 0.07) {
+        c = ((x + y) % 2 === 0) ? 0 : 1;
+      }
+
+      cells.push({
+        base:c,
+        current:c,
+        target:c,
+        timer:random(0,10000),
+        duration:random(400,1000),
+        active:false,
+        offset:0
+      });
+    }
+  }
+}
+
+function draw() {
+
+  background("#F5F0E9");
+
+  let margin = min(width * 0.035, 18);
+
+  let areaW = width - margin * 2;
+  let areaH = height - margin * 2 - 42;
+
+  let cellW = areaW / COLS;
+  let cellH = areaH / ROWS;
+
+  let gridW = cellW * COLS;
+  let gridH = cellH * ROWS;
+
+  let startX = (width-gridW)/2;
+  let startY = (height-42-gridH)/2;
+
+  let now = millis();
+
+  // 静止時間を含むランダムな動き
+  if (now > nextMove) {
+
+    let amount = floor(random(1,5));
+
+    for (let i=0; i<amount; i++) {
+
+      let index = floor(random(cells.length));
+      let cell = cells[index];
+
+      cell.target = floor(random(PALETTE.length));
+      cell.active = true;
+      cell.timer = now;
+      cell.duration = random(500,1300);
+    }
+
+    // 動きに少し間を設ける
+    nextMove = now + random(500,2300);
+  }
+
+  // ピクセルを描画
+  for (let y=0; y<ROWS; y++) {
+    for (let x=0; x<COLS; x++) {
+
+      let index = y*COLS+x;
+      let cell = cells[index];
+
+      if (cell.active) {
+
+        let progress = constrain(
+          (now-cell.timer)/cell.duration,0,1
+        );
+
+        if (progress >= 1) {
+          cell.current = cell.target;
+          cell.active = false;
+        }
+      }
+
+      let colorValue = PALETTE[cell.current];
+
+      if (cell.active) {
+
+        let p = constrain(
+          (now-cell.timer)/cell.duration,0,1
+        );
+
+        // 色の切り替わりを柔らかく
+        colorValue = lerpColor(
+          color(PALETTE[cell.base]),
+          color(PALETTE[cell.target]),
+          p
+        );
+      }
+
+      fill(colorValue);
+
+      rect(
+        startX+x*cellW,
+        startY+y*cellH,
+        cellW-0.8,
+        cellH-0.8
+      );
+    }
+  }
+}
+
+function startAudio() {
+
+  if (!audioCtx) {
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  }
+
+  if (audioCtx.state === "suspended") {
+    audioCtx.resume();
+  }
+}
+
+function minimalSound() {
+
+  if (!soundOn || !audioCtx) return;
+
+  let osc = audioCtx.createOscillator();
+  let gain = audioCtx.createGain();
+
+  osc.type = "sine";
+  osc.frequency.value = random([220,277,330,392,440,554]);
+
+  gain.gain.setValueAtTime(0.0001,audioCtx.currentTime);
+  gain.gain.exponentialRampToValueAtTime(
+    0.018,audioCtx.currentTime+0.015
+  );
+  gain.gain.exponentialRampToValueAtTime(
+    0.0001,audioCtx.currentTime+0.22
+  );
+
+  osc.connect(gain);
+  gain.connect(audioCtx.destination);
+
+  osc.start();
+  osc.stop(audioCtx.currentTime+0.24);
+}
+
+document.getElementById("soundBtn").onclick = function() {
+
+  soundOn = !soundOn;
+
+  if (soundOn) {
+    startAudio();
+    this.textContent = "SOUND ON";
+  } else {
+    this.textContent = "SOUND OFF";
+  }
+};
+
+document.getElementById("fullBtn").onclick = function() {
+
+  if (!document.fullscreenElement) {
+    document.documentElement.requestFullscreen?.();
+  } else {
+    document.exitFullscreen?.();
+  }
+};
+
+function mousePressed() {
+  // 画面タップで動きを再開
+  nextMove = millis();
+}
+
+function windowResized() {
+  resizeCanvas(windowWidth,windowHeight);
+}
+</script>
+
+</body>
+</html>
